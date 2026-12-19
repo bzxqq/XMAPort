@@ -59,7 +59,7 @@ def main():
             if detected in ("erofs", "ext4"):
                 print("  [DETECTED] %s : %s (per-partition format will be used)" % (name, detected))
             else:
-                print("  \033[93m[WARN]\\033[0m %s : format %s, falling back to config" % (name, detected))
+                print("  \033[93m[WARN]\033[0m %s : format %s, falling back to config" % (name, detected))
             continue
         if detected == expected:
             print("  [MATCH] %s : %s" % (name, detected))
