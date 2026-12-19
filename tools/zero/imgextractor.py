@@ -343,6 +343,32 @@ def _prepend_label_rules(job: _Session) -> None:
     # metadata (line 4: missing fields). The partition-wide rule above already
     # covers lost+found, so no special rule is needed here.
 
+def _filter_file_context_rows(job: _Session) -> None:
+    """Drop malformed SELinux xattr rows before writing file_contexts.
+
+    Some ext4 images contain empty or malformed security.selinux xattrs.
+    Passing those rows through makes e2fsdroid reject the entire contexts
+    file, even though the partition-level fallback rules are valid.
+    """
+    valid = []
+    dropped = 0
+    for row in job.label_rows:
+        if not isinstance(row, str) or '\\n' in row or '\\r' in row:
+            dropped += 1
+            continue
+        path, separator, context = row.rpartition(' ')
+        if (not separator or not path.startswith('/')
+                or not context or any(char.isspace() for char in context)):
+            dropped += 1
+            continue
+        valid.append(row)
+    if dropped:
+        print(
+            f'  [W] Dropped {dropped} malformed SELinux file_contexts '
+            f'row(s) for {job.partition}')
+    job.label_rows[:] = valid
+
+
 def _flush_metadata(job: _Session) -> None:
     """Write every generated config file into the work config directory."""
     _emit_text(
@@ -354,11 +380,12 @@ def _flush_metadata(job: _Session) -> None:
             os.path.join(job.config_dir, f'{job.partition}_space.txt'))
     # Always replace file_contexts. An empty xattr set must not leave a stale
     # or empty file from a previous run for mkfs.erofs/e2fsdroid to consume.
+    _filter_file_context_rows(job)
     _prepend_label_rules(job)
     job.label_rows.sort()
     _emit_text(
         '\n'.join(job.label_rows),
-        os.path.join(job.config_dir, f'{job.partition}_file_contexts') )
+        os.path.join(job.config_dir, f'{job.partition}_file_contexts'))
 
 def _run_pipeline(job: _Session) -> None:
     """Extract the whole image and persist all metadata files."""
