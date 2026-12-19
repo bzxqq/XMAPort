@@ -47,11 +47,31 @@ jobs:
           if ("${{ inputs.target }}") { $args += "--target"; $args += "${{ inputs.target }}" }
           python XMAPort.py @args
 
+      - name: Debug ODM file_contexts
+        if: always()
+        shell: pwsh
+        run: |
+          $file = "workspace/target_filesystem/config/odm_file_contexts"
+
+          if (Test-Path $file) {
+            Write-Host "===== ODM file_contexts ====="
+            $i = 0
+            Get-Content $file | ForEach-Object {
+              $i++
+              Write-Host ("{0}: [{1}]" -f $i, $_)
+            }
+            Write-Host "===== END ====="
+          } else {
+            Write-Host "ODM file_contexts not found"
+            Get-ChildItem -Path . -Filter "odm_file_contexts" -Recurse |
+              Select-Object -ExpandProperty FullName
+          }
+
       - name: Compress and split super.img
         shell: pwsh
         run: |
-          if (-not (Test-Path workspace\packed\super.img)) { Write-Error "super.img not found"; exit 1 }
-          .\tools\7z.exe a -t7z -mx=5 -v1900m workspace\super-${{ inputs.device }}.7z workspace\packed\super.img
+          if (-not (Test-Path workspace\\packed\\super.img)) { Write-Error "super.img not found"; exit 1 }
+          .\\tools\\7z.exe a -t7z -mx=5 -v1900m workspace\\super-${{ inputs.device }}.7z workspace\\packed\\super.img
           if ($LASTEXITCODE -ne 0) { Write-Error "7z failed (exit $LASTEXITCODE)"; exit 1 }
 
       - name: Upload to Release
@@ -65,14 +85,14 @@ jobs:
           while (gh release view "$prefix-$n" 2>$null) { $n++ }
           $tag = "$prefix-$n"
 
-          $volFiles = @(Get-ChildItem "workspace\super-${{ inputs.device }}.7z.*" | ForEach-Object { $_.FullName })
+          $volFiles = @(Get-ChildItem "workspace\\super-${{ inputs.device }}.7z.*" | ForEach-Object { $_.FullName })
           if (-not $volFiles) { Write-Error "no split volumes found"; exit 1 }
-          $logFiles = @(Get-ChildItem "workspace\*.log" -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName })
+          $logFiles = @(Get-ChildItem "workspace\\*.log" -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName })
           $allFiles = $volFiles + $logFiles
 
           $romInfo = @("ROM Info:")
-          if (Test-Path workspace\rom_info.txt) {
-            $romInfo += Get-Content workspace\rom_info.txt -Encoding UTF8 | Where-Object { $_ -match '^\S+:\s*\S+' }
+          if (Test-Path workspace\\rom_info.txt) {
+            $romInfo += Get-Content workspace\\rom_info.txt -Encoding UTF8 | Where-Object { $_ -match '^\\S+:\\s*\\S+' }
           } else {
             $romInfo += "device: ${{ inputs.device }}"
           }
@@ -93,10 +113,10 @@ jobs:
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path release
-          Copy-Item XMAPort.py release\
-          Copy-Item -Recurse tools release\
-          Copy-Item config.ini release\
-          Compress-Archive -Path release\* -DestinationPath XMAPort-win64.zip
+          Copy-Item XMAPort.py release\\
+          Copy-Item -Recurse tools release\\
+          Copy-Item config.ini release\\
+          Compress-Archive -Path release\\* -DestinationPath XMAPort-win64.zip
 
       - name: Upload to Release
         shell: pwsh
