@@ -353,7 +353,7 @@ def _filter_file_context_rows(job: _Session) -> None:
     valid = []
     dropped = 0
     for row in job.label_rows:
-        if not isinstance(row, str) or '\\n' in row or '\\r' in row:
+        if not isinstance(row, str) or '\n' in row or '\r' in row:
             dropped += 1
             continue
         path, separator, context = row.rpartition(' ')
