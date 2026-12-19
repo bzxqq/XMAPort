@@ -338,7 +338,10 @@ def _prepend_label_rules(job: _Session) -> None:
     job.label_rows.insert(0, f'/ {seed}')
     job.label_rows.insert(1, f'/{name}(/.*)? {seed}')
     job.label_rows.insert(2, f'/{name} {seed}')
-    job.label_rows.insert(3, f'/{name}/lost+\\found {seed}')
+    # '+' is a regex metacharacter in SELinux file_contexts. The old
+    # 'lost+\\found' rule was malformed and caused e2fsdroid to reject ODM
+    # metadata (line 4: missing fields). The partition-wide rule above already
+    # covers lost+found, so no special rule is needed here.
 
 def _flush_metadata(job: _Session) -> None:
     """Write every generated config file into the work config directory."""
