@@ -903,15 +903,38 @@ def _append_lpc_entry(lpc_args, part, img_path, size, pack_cfg):
 
 
 # ---------------- Step 6 分区打包辅助 ----------------
+def detect_partition_format(part, configured_format):
+    """Prefer the filesystem format detected from the original, already-unsparsed image."""
+    image_root = TGT_UNPACK if part in ("odm", "vendor") else SRC_UNPACK
+    image_path = image_root / (part + ".img")
+    try:
+        with open(image_path, "rb") as image:
+            head = image.read(2048)
+    except OSError:
+        return configured_format
+
+    if len(head) >= 1028 and head[1024:1028] == b"\\xe2\\xe1\\xf5\\xe0":
+        return "erofs"
+    if len(head) >= 0x43A and head[0x438:0x43A] == b"\\x53\\xef":
+        return "ext4"
+    return configured_format
+
+
 def pack_one_partition(part, fs_dir, pack_cfg, lpc_args, counters):
     src = fs_dir / part
     if not src.exists():
         return
     info("Packing partition: {}".format(part))
     log_write("Packing {}...".format(part))
+    detected_format = detect_partition_format(part, pack_cfg["format"])
+    if detected_format != pack_cfg["format"]:
+        info("{}: original image is {}, overriding global {} setting".format(
+            part, detected_format, pack_cfg["format"]))
+        log_write("{} format override: {} -> {}".format(
+            part, pack_cfg["format"], detected_format))
     cmd = [
         PY, str(TOOLS / "pack_partitions.py"),
-        pack_cfg["format"],
+        detected_format,
         "{},{}".format(pack_cfg["compression"], pack_cfg["compression_level"]),
         str(src),
         str(PACK_OUT),
@@ -1266,7 +1289,7 @@ def one_click_port(auto=False):
     info("Checking original partition image formats...")
     try:
         subprocess.run([
-            PY, str(TOOLS / "check_img_format.py"), pack_cfg["format"],
+            PY, str(TOOLS / "check_img_format.py"), "auto",
             str(SRC_UNPACK / "system.img"), str(SRC_UNPACK / "system_ext.img"),
             str(SRC_UNPACK / "product.img"), str(TGT_UNPACK / "odm.img"),
         ])
