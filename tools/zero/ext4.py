@@ -562,7 +562,15 @@ class Inode:
             if value is None:
                 start = value_base_off + value_offs
                 end = start + value_size
-                value = value_base[start:end] if 0 <= start <= end <= len(value_base) else b""
+                if start < 0 or end < start or end > len(value_base):
+                    raise Ext4Error(
+                        f"Xattr value is outside its storage area in inode {self.inode_idx:d}: "
+                        f"offset={start}, size={value_size}, storage={len(value_base)}")
+                value = value_base[start:end]
+                if len(value) != value_size:
+                    raise Ext4Error(
+                        f"Truncated xattr value in inode {self.inode_idx:d}: "
+                        f"expected={value_size}, actual={len(value)}")
 
             name = _XATTR_PREFIXES[name_index] + entries_raw[i + 16:i + 16 + name_len].decode("iso-8859-2")
             yield name, value
@@ -576,9 +584,15 @@ class Inode:
             inline_raw = self.volume.read(self.offset + inline_base, inline_len)
             if force_inline or inline_raw[:4] == b"\x00\x00\x02\xea":
                 try:
-                    yield from self._parse_xattrs(inline_raw[4:], inode.raw, inline_base)
-                except Exception:
-                    ...
+                    # e_value_offs is relative to the first entry, immediately
+                    # after the 4-byte ext4 xattr header. entries_raw already
+                    # skips that header, so the value base in the inode must too.
+                    yield from self._parse_xattrs(
+                        inline_raw[4:], inode.raw, inline_base + 4)
+                except Exception as exc:
+                    print(
+                        f"Invalid inline xattrs in inode {self.inode_idx:d}: "
+                        f"{type(exc).__name__}: {exc}")
 
         if check_block and inode.i_file_acl != 0:
             block_start = inode.i_file_acl * self.volume.block_size
