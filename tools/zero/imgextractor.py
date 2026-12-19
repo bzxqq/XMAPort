@@ -314,15 +314,26 @@ def _prepend_root_rows(job: _Session) -> None:
     job.ownership_rows.insert(
         2 if name == 'system' else 1, f'{name} {_UID_ROOT} {_UID_ROOT} 0755')
 
+_DEFAULT_PARTITION_LABELS = {
+    'system': 'u:object_r:system_file:s0',
+    'system_ext': 'u:object_r:system_ext_file:s0',
+    'product': 'u:object_r:system_file:s0',
+    'vendor': 'u:object_r:vendor_file:s0',
+    # ODM files are governed by the vendor SELinux policy on standard Android layouts.
+    'odm': 'u:object_r:vendor_file:s0',
+}
+
+
 def _prepend_label_rules(job: _Session) -> None:
-    """Seed file_contexts with root-level rules built from a known label."""
+    """Seed file_contexts with root rules, falling back when ext4 has no SELinux xattrs."""
     seed = ''
     for row in job.label_rows:
         if 'build.prop' in row or '/lost+found' in row:
             seed = row.split(maxsplit=1)[1]
             break
     if not seed:
-        return
+        seed = _DEFAULT_PARTITION_LABELS.get(
+            job.partition, 'u:object_r:vendor_file:s0')
     name = job.partition
     job.label_rows.insert(0, f'/ {seed}')
     job.label_rows.insert(1, f'/{name}(/.*)? {seed}')
@@ -338,12 +349,13 @@ def _flush_metadata(job: _Session) -> None:
         _emit_text(
             '\n'.join(job.spaced_paths),
             os.path.join(job.config_dir, f'{job.partition}_space.txt'))
-    if job.label_rows:
-        _prepend_label_rules(job)
-        job.label_rows.sort()
-        _emit_text(
-            '\n'.join(job.label_rows),
-            os.path.join(job.config_dir, f'{job.partition}_file_contexts'))
+    # Always replace file_contexts. An empty xattr set must not leave a stale
+    # or empty file from a previous run for mkfs.erofs/e2fsdroid to consume.
+    _prepend_label_rules(job)
+    job.label_rows.sort()
+    _emit_text(
+        '\n'.join(job.label_rows),
+        os.path.join(job.config_dir, f'{job.partition}_file_contexts') )
 
 def _run_pipeline(job: _Session) -> None:
     """Extract the whole image and persist all metadata files."""
