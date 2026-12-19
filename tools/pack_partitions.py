@@ -707,6 +707,47 @@ def prepare_file_contexts(name, work, content_dir, entries=None):
     return fixed_path
 
 
+def validate_file_contexts(path, name):
+    """
+    校验 Android file_contexts 的基本字段结构。
+    合法规则应为：pattern context 或 pattern file_type context。
+    不自动修复/删除规则，避免静默改变 SELinux 标签语义。
+    """
+    try:
+        with open(path, 'r', encoding='utf-8', errors='replace', newline='') as f:
+            lines = f.read().splitlines()
+    except OSError as e:
+        print(f"    [ERROR] 无法读取 {name} file_contexts: {path}: {e}")
+        return False
+
+    malformed = []
+    for line_no, raw in enumerate(lines, 1):
+        stripped = raw.strip()
+        if not stripped or stripped.startswith('#'):
+            continue
+        fields = stripped.split()
+        if len(fields) not in (2, 3):
+            malformed.append((line_no, raw, len(fields)))
+
+    if malformed:
+        print(f"    [ERROR] {name}_file_contexts 格式异常: {len(malformed)} 行")
+        print(f"    [ERROR] 文件: {path}")
+        for line_no, raw, field_count in malformed:
+            print(f"        line {line_no}: fields={field_count}, raw={raw!r}")
+            start = max(1, line_no - 2)
+            end = min(len(lines), line_no + 2)
+            for nearby in range(start, end + 1):
+                if nearby == line_no:
+                    continue
+                print(f"            context {nearby}: {lines[nearby - 1]!r}")
+        print("    [ERROR] 规则必须包含 pattern + context，或 pattern + file_type + context")
+        print("    [ERROR] 未自动删除或改写任何规则；请根据上方原始行修复源 file_contexts")
+        return False
+
+    print(f"    [OK] {name}_file_contexts 字段检查通过 ({len(lines)} 行)")
+    return True
+
+
 def check_configs(name, work):
     #
     # 检查 fs_config / file_contexts 是否存在。
@@ -722,6 +763,8 @@ def check_configs(name, work):
     if not os.path.isfile(fc):
         print(f"    [ERROR] file_contexts 不存在: {fc}")
         print(f"    [ERROR] 不允许在无 file_contexts 的情况下打包（缺 SELinux 标签）")
+        return None
+    if not validate_file_contexts(fc, name):
         return None
     return fc
 
