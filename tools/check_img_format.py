@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 # 镜像格式校验工具（参照 TIK5 gettype 思路，仅做 erofs/ext4/sparse 识别）
 #
-# 用法: python check_img_format.py <期望格式> <img1> [img2 ...]
-# 期望格式 = erofs | ext4
+# 用法: python check_img_format.py <期望格式|auto> <img1> [img2 ...]
+# 期望格式 = erofs | ext4 | auto（仅识别实际格式）
 # 检测每个镜像的实际文件系统格式（按 superblock magic），与期望不一致时输出 [WARN]。
 # 只警告不阻断，退出码恒为 0。
 
@@ -43,11 +43,11 @@ def detect_format(path):
 
 def main():
     if len(sys.argv) < 3:
-        sys.exit("Usage: python check_img_format.py <erofs|ext4> <img1> [img2 ...]")
+        sys.exit("Usage: python check_img_format.py <erofs|ext4|auto> <img1> [img2 ...]")
 
     expected = sys.argv[1].strip().lower()
-    if expected not in ("erofs", "ext4"):
-        sys.exit("Expected format must be 'erofs' or 'ext4'.")
+    if expected not in ("erofs", "ext4", "auto"):
+        sys.exit("Expected format must be 'erofs', 'ext4' or 'auto'.")
 
     for arg in sys.argv[2:]:
         name = os.path.basename(arg)
@@ -55,6 +55,12 @@ def main():
             print("  [skip] %s : image not found" % name)
             continue
         detected = detect_format(arg)
+        if expected == "auto":
+            if detected in ("erofs", "ext4"):
+                print("  [DETECTED] %s : %s (per-partition format will be used)" % (name, detected))
+            else:
+                print("  \033[93m[WARN]\033[0m %s : format %s, falling back to config" % (name, detected))
+            continue
         if detected == expected:
             print("  [MATCH] %s : %s" % (name, detected))
         elif detected == "unknown":
