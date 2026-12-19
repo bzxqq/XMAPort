@@ -758,8 +758,12 @@ def validate_file_contexts(path, name):
         context = fields[-1]
         context_parts = context.split(':')
         if context != '<<none>>' and (
-                len(context_parts) < 4 or any(not part for part in context_parts)):
+                len(context_parts) < 3 or any(not part for part in context_parts)):
             malformed.append((line_no, raw, len(fields), 'invalid-context'))
+        elif context != '<<none>>' and len(context_parts) == 3:
+            print(
+                f"    [W] {name}_file_contexts line {line_no}: "
+                f"context has no MLS range; preserving source value: {context!r}")
 
     if malformed:
         print(f"    [ERROR] {name}_file_contexts 格式异常: {len(malformed)} 行")
@@ -775,7 +779,7 @@ def validate_file_contexts(path, name):
                     continue
                 print(f"            context {nearby}: {lines[nearby - 1]!r}")
         print("    [ERROR] 规则必须包含 pattern + context，或 pattern + file_type + context")
-        print("    [ERROR] context 必须是完整 SELinux context（user:role:type:range）或 <<none>>")
+        print("    [ERROR] context 至少应包含 user:role:type；缺少 MLS range 时仅警告，不擅自补写")
         print("    [ERROR] 未自动删除或改写任何规则；请修复源 file_contexts 或 ext4 xattr")
         return False
 
