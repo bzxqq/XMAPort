@@ -714,12 +714,37 @@ def validate_file_contexts(path, name):
     不自动修复/删除规则，避免静默改变 SELinux 标签语义。
     """
     try:
-        with open(path, 'r', encoding='utf-8', errors='replace', newline='') as f:
-            lines = f.read().splitlines()
+        with open(path, 'rb') as f:
+            raw_data = f.read()
     except OSError as e:
         print(f"    [ERROR] 无法读取 {name} file_contexts: {path}: {e}")
         return False
 
+    if b'\x00' in raw_data:
+        nul_offsets = [i for i, byte in enumerate(raw_data) if byte == 0]
+        print(
+            f"    [ERROR] {name}_file_contexts 含 NUL 字节: "
+            f"count={len(nul_offsets)}, first_offsets={nul_offsets[:16]}")
+        for offset in nul_offsets[:8]:
+            line_no = raw_data[:offset].count(b'\n') + 1
+            line_start = raw_data.rfind(b'\n', 0, offset) + 1
+            line_end = raw_data.find(b'\n', offset)
+            if line_end < 0:
+                line_end = len(raw_data)
+            line_bytes = raw_data[line_start:line_end]
+            print(
+                f"        line {line_no}: offset={offset}, "
+                f"hex={line_bytes.hex()}, bytes={line_bytes!r}")
+        print("    [ERROR] 不会自动删除 NUL；请先修复 ext4 xattr 解包来源")
+        return False
+
+    try:
+        text_data = raw_data.decode('utf-8')
+    except UnicodeDecodeError as e:
+        print(f"    [ERROR] {name}_file_contexts 不是有效 UTF-8: {e}")
+        return False
+
+    lines = text_data.splitlines()
     malformed = []
     for line_no, raw in enumerate(lines, 1):
         stripped = raw.strip()
@@ -727,13 +752,22 @@ def validate_file_contexts(path, name):
             continue
         fields = stripped.split()
         if len(fields) not in (2, 3):
-            malformed.append((line_no, raw, len(fields)))
+            malformed.append((line_no, raw, len(fields), 'field-count'))
+            continue
+
+        context = fields[-1]
+        context_parts = context.split(':')
+        if context != '<<none>>' and (
+                len(context_parts) < 4 or any(not part for part in context_parts)):
+            malformed.append((line_no, raw, len(fields), 'invalid-context'))
 
     if malformed:
         print(f"    [ERROR] {name}_file_contexts 格式异常: {len(malformed)} 行")
         print(f"    [ERROR] 文件: {path}")
-        for line_no, raw, field_count in malformed:
-            print(f"        line {line_no}: fields={field_count}, raw={raw!r}")
+        for line_no, raw, field_count, reason in malformed:
+            print(
+                f"        line {line_no}: reason={reason}, "
+                f"fields={field_count}, raw={raw!r}")
             start = max(1, line_no - 2)
             end = min(len(lines), line_no + 2)
             for nearby in range(start, end + 1):
@@ -741,10 +775,11 @@ def validate_file_contexts(path, name):
                     continue
                 print(f"            context {nearby}: {lines[nearby - 1]!r}")
         print("    [ERROR] 规则必须包含 pattern + context，或 pattern + file_type + context")
-        print("    [ERROR] 未自动删除或改写任何规则；请根据上方原始行修复源 file_contexts")
+        print("    [ERROR] context 必须是完整 SELinux context（user:role:type:range）或 <<none>>")
+        print("    [ERROR] 未自动删除或改写任何规则；请修复源 file_contexts 或 ext4 xattr")
         return False
 
-    print(f"    [OK] {name}_file_contexts 字段检查通过 ({len(lines)} 行)")
+    print(f"    [OK] {name}_file_contexts 字节、字段及 SELinux context 检查通过 ({len(lines)} 行)")
     return True
 
 
