@@ -257,7 +257,32 @@ def _harvest(job: _Session, directory: 'ext4.Inode', prefix: str) -> None:
 
         for attr_name, attr_value in node.xattrs():
             if attr_name == 'security.selinux':
-                label = attr_value.decode('utf-8').rstrip('\x00')
+                # ext4 stores the SELinux context as a NUL-terminated xattr.
+                # Strip terminal NUL padding only; embedded NULs indicate a
+                # bad xattr offset or corrupt source data and must not pass on.
+                raw_label = attr_value.rstrip(b'\x00')
+                if b'\x00' in raw_label:
+                    raise ValueError(
+                        f'Invalid security.selinux xattr at '
+                        f'/{job.partition}{relative} (inode {node.inode_idx}): '
+                        f'len={len(attr_value)}, hex={attr_value.hex()}')
+                try:
+                    label = raw_label.decode('utf-8')
+                except UnicodeDecodeError as exc:
+                    raise ValueError(
+                        f'Invalid UTF-8 security.selinux xattr at '
+                        f'/{job.partition}{relative} (inode {node.inode_idx}): '
+                        f'len={len(attr_value)}, hex={attr_value.hex()}') from exc
+                if not label or any(char.isspace() for char in label):
+                    raise ValueError(
+                        f'Invalid security.selinux context at '
+                        f'/{job.partition}{relative} (inode {node.inode_idx}): '
+                        f'len={len(attr_value)}, hex={attr_value.hex()}')
+                if len(label.split(':')) < 4:
+                    print(
+                        f'  [W] SELinux context has no MLS range at '
+                        f'/{job.partition}{relative} (inode {node.inode_idx}): '
+                        f'{label!r}; preserving source value')
                 job.label_rows.append(
                     f'/{job.partition}{re.escape(relative)} {label}')
             elif attr_name == 'security.capability':
