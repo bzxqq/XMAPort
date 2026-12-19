@@ -70,8 +70,19 @@ jobs:
       - name: Compress and split super.img
         shell: pwsh
         run: |
-          if (-not (Test-Path workspace\\packed\\super.img)) { Write-Error "super.img not found"; exit 1 }
-          .\\tools\\7z.exe a -t7z -mx=5 -v1900m workspace\\super-${{ inputs.device }}.7z workspace\\packed\\super.img
+          $image = Join-Path $PWD "workspace/packed/super.img"
+          $archive = Join-Path $PWD "workspace/super-${{ inputs.device }}.7z"
+
+          if (-not (Test-Path -LiteralPath $image -PathType Leaf)) {
+            Write-Error "super.img not found: $image"
+            Get-ChildItem -Path (Join-Path $PWD "workspace/packed") -ErrorAction SilentlyContinue
+            exit 1
+          }
+
+          $size = (Get-Item -LiteralPath $image).Length
+          Write-Host "super.img found: $image ($size bytes)"
+
+          & (Join-Path $PWD "tools/7z.exe") a -t7z -mx=5 -v1900m $archive $image
           if ($LASTEXITCODE -ne 0) { Write-Error "7z failed (exit $LASTEXITCODE)"; exit 1 }
 
       - name: Upload to Release
