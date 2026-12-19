@@ -913,9 +913,9 @@ def detect_partition_format(part, configured_format):
     except OSError:
         return configured_format
 
-    if len(head) >= 1028 and head[1024:1028] == b"\\xe2\\xe1\\xf5\\xe0":
+    if len(head) >= 1028 and head[1024:1028] == b"\xe2\xe1\xf5\xe0":
         return "erofs"
-    if len(head) >= 0x43A and head[0x438:0x43A] == b"\\x53\\xef":
+    if len(head) >= 0x43A and head[0x438:0x43A] == b"\x53\xef":
         return "ext4"
     return configured_format
 
