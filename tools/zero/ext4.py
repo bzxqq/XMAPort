@@ -606,9 +606,10 @@ class Inode:
                     print(f"Invalid number of xattr blocks at offset 0x{block_start:X} "
                           f"of inode {self.inode_idx:d}: {_u32(block, 8):d} (expected 1)")
                     return
-                # External xattr entries start after the 32-byte block
-                # header; e_value_offs is relative to the first entry.
-                yield from self._parse_xattrs(block[32:], block, 32)
+                # External xattr entry data starts after the 32-byte block
+                # header, but e_value_offs is relative to the beginning of
+                # the external xattr block (as in ext4_xattr.c).
+                yield from self._parse_xattrs(block[32:], block, 0)
 
 class BlockReader:
     EINVAL = 22
